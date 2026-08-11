@@ -105,7 +105,11 @@ export const expandHomePath = Effect.fn(function* (input: string) {
 export const resolveBaseDir = Effect.fn(function* (raw: string | undefined) {
   const { join, resolve } = yield* Path.Path;
   if (!raw || raw.trim().length === 0) {
-    return join(NodeOS.homedir(), ".t3");
+    // ~/.t3-personal keeps every personal-build server home (Windows primary
+    // fallback, WSL backend, remote CLI) away from the official app's ~/.t3.
+    // The desktop's WSL backend deliberately omits t3Home and relies on this
+    // default, so it must stay personal-branded on the Linux side too.
+    return join(NodeOS.homedir(), ".t3-personal");
   }
   return resolve(yield* expandHomePath(raw.trim()));
 });
