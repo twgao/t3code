@@ -89,20 +89,31 @@ if (-not $vctools) {
   throw "Visual Studio Desktop development with C++ is missing. Add Microsoft.VisualStudio.Workload.VCTools."
 }
 
-$spectre = & $vswhere -products * -latest -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64.Spectre -property installationPath
+# The VS 2022 catalog names the latest-toolset Spectre component
+# Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre; the
+# VC.Tools.x86.x64.Spectre id does not exist there.
+$spectre = & $vswhere -products * -latest -requires Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre -property installationPath
 if (-not $spectre) {
-  throw "Spectre-mitigated MSVC libraries are missing. Add Microsoft.VisualStudio.Component.VC.Tools.x86.x64.Spectre."
+  throw "Spectre-mitigated MSVC libraries are missing. Add Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre."
 }
 
 vp i
 
 if ($Mode -eq "Dev") {
   $previousDevInstance = $env:T3CODE_DEV_INSTANCE
+  $previousT3Home = $env:T3CODE_HOME
   try {
     $env:T3CODE_DEV_INSTANCE = $DevInstance
+    # dev-runner only defaults to a checkout-local .t3 inside a linked git
+    # worktree; a primary clone would land on the shared ~/.t3. Pin the home
+    # to this checkout so dev state never mixes with a packaged install.
+    if (-not $env:T3CODE_HOME) {
+      $env:T3CODE_HOME = Join-Path $repoRoot ".t3"
+    }
     vp run dev:desktop
   } finally {
     $env:T3CODE_DEV_INSTANCE = $previousDevInstance
+    $env:T3CODE_HOME = $previousT3Home
   }
 } elseif ($Mode -eq "Build") {
   Write-Warning "The local Windows build does not bundle the Linux node-pty binary used by WSL. Use the Personal Windows Desktop workflow for a complete packaged build."

@@ -29,7 +29,8 @@ irm https://vite.plus/ps1 | iex
 ```
 
 Install Visual Studio Build Tools through Visual Studio Installer. The Spectre component ID used by
-the release workflow is `Microsoft.VisualStudio.Component.VC.Tools.x86.x64.Spectre`.
+the release workflow is `Microsoft.VisualStudio.Component.VC.Runtimes.x86.x64.Spectre` (the VS 2022
+catalog has no `VC.Tools.x86.x64.Spectre` id; the installer silently ignores unknown ids).
 
 Install Rust, then run the repository bootstrap:
 
