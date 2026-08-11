@@ -79,7 +79,7 @@ export class DesktopEnvironment extends Context.Service<
   }
 >()("@t3tools/desktop/app/DesktopEnvironment") {}
 
-const APP_BASE_NAME = "T3 Code";
+const APP_BASE_NAME = "T3 Code Personal";
 
 function resolveDesktopAppStageLabel(input: {
   readonly isDevelopment: boolean;
@@ -168,8 +168,14 @@ const make = Effect.fn("desktop.environment.make")(function* (
     joinPath: path.join,
     t3Home: config.t3Home,
   });
-  const userDataDirName = isDevelopment ? "t3code-dev" : "t3code";
-  const legacyUserDataDirName = isDevelopment ? "T3 Code (Dev)" : "T3 Code (Alpha)";
+  const userDataDirName = isDevelopment ? "t3code-personal-dev" : "t3code-personal";
+  // The personal fork never shipped under the display-name directories, so
+  // these are inert placeholders — they must never point at the official
+  // app's "T3 Code (Alpha)"/"T3 Code (Dev)" dirs or the personal app would
+  // adopt (and then mutate) official user data.
+  const legacyUserDataDirName = isDevelopment
+    ? "T3 Code Personal (Dev)"
+    : "T3 Code Personal (Alpha)";
   const linuxApplicationsDir = path.join(
     Option.getOrElse(config.xdgDataHome, () => path.join(homeDirectory, ".local", "share")),
     "applications",
@@ -213,10 +219,12 @@ const make = Effect.fn("desktop.environment.make")(function* (
     branding,
     displayName,
     appUserModelId: Option.getOrElse(config.appUserModelIdOverride, () =>
-      isDevelopment ? "com.t3tools.t3code.dev" : "com.t3tools.t3code",
+      isDevelopment ? "com.user416.t3codepersonal.dev" : "com.user416.t3codepersonal",
     ),
-    linuxDesktopEntryName: isDevelopment ? "t3code-dev.desktop" : "t3code.desktop",
-    linuxWmClass: isDevelopment ? "t3code-dev" : "t3code",
+    linuxDesktopEntryName: isDevelopment
+      ? "t3code-personal-dev.desktop"
+      : "t3code-personal.desktop",
+    linuxWmClass: isDevelopment ? "t3code-personal-dev" : "t3code-personal",
     linuxApplicationsDir,
     appImagePath: config.appImagePath,
     userDataDirName,
