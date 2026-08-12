@@ -14,6 +14,7 @@ import {
   isTrailingDoubleClick,
   orderItemsByPreferredIds,
   resolveProjectStatusIndicator,
+  resolveSidebarThreadHostIndicator,
   resolveSidebarStageBadgeLabel,
   resolveThreadRowClassName,
   resolveSidebarV2Status,
@@ -22,6 +23,7 @@ import {
   formatWorkingDurationLabel,
   shouldNavigateAfterProjectRemoval,
   shouldClearThreadSelectionOnMouseDown,
+  sortActiveThreadsUnreadFirst,
   sortLogicalProjectsForSidebar,
   sortSettledThreadsForSidebarV2,
   sortThreadsForSidebarV2,
@@ -45,6 +47,38 @@ import {
 } from "../types";
 
 const localEnvironmentId = EnvironmentId.make("environment-local");
+
+describe("resolveSidebarThreadHostIndicator", () => {
+  it("shows the actual SSH target", () => {
+    expect(
+      resolveSidebarThreadHostIndicator({
+        targetKind: "SshConnectionTarget",
+        environmentLabel: "Mac mini",
+        displayUrl: "fuchsia@fuchsias-mac-mini",
+      }),
+    ).toEqual({ label: "fuchsia@fuchsias-mac-mini", tone: "ssh" });
+  });
+
+  it("labels the primary environment as local", () => {
+    expect(
+      resolveSidebarThreadHostIndicator({
+        targetKind: "PrimaryConnectionTarget",
+        environmentLabel: "Tony's MacBook Air",
+        displayUrl: "http://127.0.0.1:3773",
+      }),
+    ).toEqual({ label: "Tony's MacBook Air", tone: "local" });
+  });
+
+  it("keeps non-SSH remote environments distinct", () => {
+    expect(
+      resolveSidebarThreadHostIndicator({
+        targetKind: "RelayConnectionTarget",
+        environmentLabel: "Cloud workstation",
+        displayUrl: null,
+      }),
+    ).toEqual({ label: "Cloud workstation", tone: "remote" });
+  });
+});
 
 describe("shouldNavigateAfterProjectRemoval", () => {
   const projectThreads = [{ environmentId: "environment-local", id: "thread-1" }];
@@ -675,6 +709,144 @@ describe("sortThreadsForSidebarV2", () => {
       sortable({ id: "b", createdAt: "2026-03-09T10:00:00.000Z" }),
       sortable({ id: "a", createdAt: "2026-03-09T10:00:00.000Z" }),
     ]);
+
+    expect(sorted.map((thread) => thread.id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("sortActiveThreadsUnreadFirst", () => {
+  const active = (input: { id: string; createdAt: string; completedAt?: string | null }) => ({
+    id: input.id,
+    createdAt: input.createdAt,
+    latestTurn:
+      input.completedAt === undefined ? null : makeLatestTurn({ completedAt: input.completedAt }),
+  });
+
+  it("floats an unread completion above newer-created read threads", () => {
+    const sorted = sortActiveThreadsUnreadFirst(
+      [
+        active({
+          id: "old-unread",
+          createdAt: "2026-03-09T08:00:00.000Z",
+          completedAt: "2026-03-09T12:00:00.000Z",
+        }),
+        active({ id: "new-read", createdAt: "2026-03-09T11:00:00.000Z" }),
+      ],
+      { "old-unread": "2026-03-09T10:00:00.000Z" },
+      {},
+    );
+
+    expect(sorted.map((thread) => thread.id)).toEqual(["old-unread", "new-read"]);
+  });
+
+  it("orders unread completions by completion time, newest first", () => {
+    const sorted = sortActiveThreadsUnreadFirst(
+      [
+        active({
+          id: "completed-first",
+          createdAt: "2026-03-09T11:00:00.000Z",
+          completedAt: "2026-03-09T12:00:00.000Z",
+        }),
+        active({
+          id: "completed-last",
+          createdAt: "2026-03-09T08:00:00.000Z",
+          completedAt: "2026-03-09T13:00:00.000Z",
+        }),
+      ],
+      {
+        "completed-first": "2026-03-09T10:00:00.000Z",
+        "completed-last": "2026-03-09T10:00:00.000Z",
+      },
+      {},
+    );
+
+    expect(sorted.map((thread) => thread.id)).toEqual(["completed-last", "completed-first"]);
+  });
+
+  it("treats wakes as unread and interleaves them by signal time", () => {
+    const sorted = sortActiveThreadsUnreadFirst(
+      [
+        active({
+          id: "completed",
+          createdAt: "2026-03-09T11:00:00.000Z",
+          completedAt: "2026-03-09T12:00:00.000Z",
+        }),
+        active({ id: "woke", createdAt: "2026-03-09T08:00:00.000Z" }),
+        active({ id: "read", createdAt: "2026-03-09T13:00:00.000Z" }),
+      ],
+      { completed: "2026-03-09T10:00:00.000Z" },
+      { woke: "2026-03-09T13:00:00.000Z" },
+    );
+
+    expect(sorted.map((thread) => thread.id)).toEqual(["woke", "completed", "read"]);
+  });
+
+  it("visiting demotes a thread and marking it unread floats it again", () => {
+    const threads = [
+      active({
+        id: "old",
+        createdAt: "2026-03-09T08:00:00.000Z",
+        completedAt: "2026-03-09T12:00:00.000Z",
+      }),
+      active({ id: "new", createdAt: "2026-03-09T11:00:00.000Z" }),
+    ];
+
+    const visited = sortActiveThreadsUnreadFirst(threads, { old: "2026-03-09T12:01:00.000Z" }, {});
+    const markedUnread = sortActiveThreadsUnreadFirst(
+      threads,
+      { old: "2026-03-09T11:59:59.999Z" },
+      {},
+    );
+
+    expect(visited.map((thread) => thread.id)).toEqual(["new", "old"]);
+    expect(markedUnread.map((thread) => thread.id)).toEqual(["old", "new"]);
+  });
+
+  it("handles corrupt completion, wake, and visit timestamps safely", () => {
+    const sorted = sortActiveThreadsUnreadFirst(
+      [
+        active({
+          id: "bad-completion",
+          createdAt: "2026-03-09T13:00:00.000Z",
+          completedAt: "not-a-date",
+        }),
+        active({ id: "bad-wake", createdAt: "2026-03-09T12:00:00.000Z" }),
+        active({
+          id: "bad-visit",
+          createdAt: "2026-03-09T08:00:00.000Z",
+          completedAt: "2026-03-09T11:00:00.000Z",
+        }),
+      ],
+      {
+        "bad-completion": "2026-03-09T10:00:00.000Z",
+        "bad-visit": "not-a-date",
+      },
+      { "bad-wake": "not-a-date" },
+    );
+
+    expect(sorted.map((thread) => thread.id)).toEqual(["bad-visit", "bad-completion", "bad-wake"]);
+  });
+
+  it("breaks unread signal-time ties by id", () => {
+    const sorted = sortActiveThreadsUnreadFirst(
+      [
+        active({
+          id: "b",
+          createdAt: "2026-03-09T11:00:00.000Z",
+          completedAt: "2026-03-09T12:00:00.000Z",
+        }),
+        active({
+          id: "a",
+          createdAt: "2026-03-09T08:00:00.000Z",
+          completedAt: "2026-03-09T12:00:00.000Z",
+        }),
+      ],
+      {
+        a: "2026-03-09T10:00:00.000Z",
+        b: "2026-03-09T10:00:00.000Z",
+      },
+      {},
+    );
 
     expect(sorted.map((thread) => thread.id)).toEqual(["a", "b"]);
   });

@@ -113,11 +113,13 @@ import {
   resolveAdjacentThreadId,
   resolveSettledTimestamp,
   resolveSidebarV2Status,
+  resolveSidebarThreadHostIndicator,
+  type SidebarThreadHostIndicator,
   resolveWorkingStartedAt,
   shouldNavigateAfterProjectRemoval,
+  sortActiveThreadsUnreadFirst,
   sortLogicalProjectsForSidebar,
   sortSettledThreadsForSidebarV2,
-  sortThreadsForSidebarV2,
 } from "./Sidebar.logic";
 import { resolveLocalCheckoutBranchMismatch } from "./BranchToolbar.logic";
 import {
@@ -224,7 +226,7 @@ function SidebarV2ThreadTooltip({
   thread,
   projectTitle,
   projectCwd,
-  environmentLabel,
+  hostLabel,
   driverKind,
   modelInstanceId,
   modelLabel,
@@ -233,7 +235,7 @@ function SidebarV2ThreadTooltip({
   thread: SidebarThreadSummary;
   projectTitle: string | null;
   projectCwd: string | null;
-  environmentLabel: string | null;
+  hostLabel: string | null;
   driverKind: ProviderInstanceEntry["driverKind"] | null;
   modelInstanceId: string;
   modelLabel: string;
@@ -265,10 +267,10 @@ function SidebarV2ThreadTooltip({
               <div className="min-w-0 truncate text-foreground/75">{projectTitle}</div>
             </div>
           ) : null}
-          {environmentLabel ? (
+          {hostLabel ? (
             <div className="flex min-w-0 items-center gap-2">
               <ServerIcon className="size-3 shrink-0 stroke-muted-foreground" />
-              <div className="min-w-0 truncate text-foreground/75">{environmentLabel}</div>
+              <div className="min-w-0 truncate text-foreground/75">Host: {hostLabel}</div>
             </div>
           ) : null}
           {thread.branch ? (
@@ -359,6 +361,26 @@ function SnoozePopoverButton(props: {
   );
 }
 
+function ThreadHostDot({ indicator }: { indicator: SidebarThreadHostIndicator | null }) {
+  if (indicator === null) return null;
+  const label = `Host: ${indicator.label}`;
+  return (
+    <span
+      role="img"
+      aria-label={label}
+      title={label}
+      className={cn(
+        "inline-block size-2 shrink-0 rounded-full",
+        indicator.tone === "ssh"
+          ? "bg-sky-500 ring-1 ring-sky-500/25"
+          : indicator.tone === "remote"
+            ? "bg-violet-500 ring-1 ring-violet-500/20"
+            : "bg-muted-foreground/35",
+      )}
+    />
+  );
+}
+
 const SidebarV2Row = memo(function SidebarV2Row(props: {
   thread: SidebarThreadSummary;
   variant: "card" | "slim";
@@ -377,8 +399,7 @@ const SidebarV2Row = memo(function SidebarV2Row(props: {
   wokeAt: string | null;
   isActive: boolean;
   jumpLabel: string | null;
-  currentEnvironmentId: string | null;
-  environmentLabel: string | null;
+  hostIndicator: SidebarThreadHostIndicator | null;
   projectCwd: string | null;
   projectTitle: string | null;
   providerEntryByInstanceId: ReadonlyMap<string, ProviderInstanceEntry>;
@@ -429,12 +450,11 @@ const SidebarV2Row = memo(function SidebarV2Row(props: {
   // flag must not light up every historical thread as unread.
   const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
   const status = resolveSidebarV2Status(thread);
-  // A woken thread reappears at its original position (the sort is
-  // deliberately static), so the pill has to carry the weight. Snoozing is
-  // an explicit act, so unlike Done, a never-visited woke thread still
-  // shows the pill; visiting clears it. An unparseable visit timestamp
-  // counts as never-visited — corrupt local data must not eat the wake
-  // signal.
+  // A woken thread shares the same temporary position signal as an unread
+  // completion. Snoozing is an explicit act, so unlike Done, a never-visited
+  // woke thread still shows the pill and floats; visiting clears both. An
+  // unparseable visit timestamp counts as never-visited — corrupt local data
+  // must not eat the wake signal.
   const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
   const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
   const isWoke = wokeAtDate !== null && (lastVisitedDate === null || lastVisitedDate < wokeAtDate);
@@ -529,15 +549,12 @@ const SidebarV2Row = memo(function SidebarV2Row(props: {
     ? getTriggerDisplayModelLabel(selectedModel)
     : thread.modelSelection.model;
 
-  const isRemote =
-    props.currentEnvironmentId !== null && thread.environmentId !== props.currentEnvironmentId;
-
   const detailsTooltip = (
     <SidebarV2ThreadTooltip
       thread={thread}
       projectTitle={props.projectTitle}
       projectCwd={props.projectCwd}
-      environmentLabel={props.environmentLabel}
+      hostLabel={props.hostIndicator?.label ?? null}
       driverKind={driverKind}
       modelInstanceId={modelInstanceId}
       modelLabel={modelLabel}
@@ -778,6 +795,7 @@ const SidebarV2Row = memo(function SidebarV2Row(props: {
               remain visible AND clickable while the row is hovered. Only
               the time/jump label yields to the settle affordance. */}
             {prBadge}
+            <ThreadHostDot indicator={props.hostIndicator} />
             <span className="relative ml-auto flex h-6 min-w-8 shrink-0 items-center justify-end">
               <span className="inline-flex justify-end tabular-nums text-muted-foreground/55 transition-opacity group-hover/v2-row:opacity-0">
                 {variantAction === "unsnooze" && props.snoozeWakeLabelText !== null ? (
@@ -967,15 +985,8 @@ const SidebarV2Row = memo(function SidebarV2Row(props: {
                   <span className="text-red-600 dark:text-red-400">−{diff.deletions}</span>
                 </span>
               ) : null}
-              <span
-                aria-hidden
-                className="pointer-events-none ml-auto inline-flex shrink-0 items-center gap-1"
-              >
-                {isRemote ? (
-                  <span className="inline-flex shrink-0 items-center text-sidebar-muted-foreground/70">
-                    <ServerIcon aria-hidden className="size-3.5" />
-                  </span>
-                ) : null}
+              <span className="pointer-events-none ml-auto inline-flex shrink-0 items-center gap-1.5">
+                <ThreadHostDot indicator={props.hostIndicator} />
                 {driverKind ? (
                   <span className="inline-flex shrink-0 items-center opacity-60">
                     <ProviderInstanceIcon
@@ -1008,6 +1019,7 @@ function latestTurnDiff(
 export default function SidebarV2() {
   const projects = useProjects();
   const projectOrder = useUiStateStore((store) => store.projectOrder);
+  const threadLastVisitedAtById = useUiStateStore((store) => store.threadLastVisitedAtById);
   const threads = useThreadShells();
   const router = useRouter();
   const { isMobile, setOpenMobile } = useSidebar();
@@ -1086,6 +1098,20 @@ export default function SidebarV2() {
     () =>
       new Map(
         environments.map((environment) => [environment.environmentId, environment.label] as const),
+      ),
+    [environments],
+  );
+  const hostIndicatorByEnvironmentId = useMemo(
+    () =>
+      new Map(
+        environments.map((environment) => [
+          environment.environmentId,
+          resolveSidebarThreadHostIndicator({
+            targetKind: environment.entry.target._tag,
+            environmentLabel: environment.label,
+            displayUrl: environment.displayUrl,
+          }),
+        ]),
       ),
     [environments],
   );
@@ -1390,6 +1416,7 @@ export default function SidebarV2() {
           scopedProjectKeys.has(`${thread.environmentId}:${thread.projectId}`)),
     );
     const active: EnvironmentThreadShell[] = [];
+    const activeWokeAtById: Record<string, string | null> = {};
     const snoozed: EnvironmentThreadShell[] = [];
     const settled: EnvironmentThreadShell[] = [];
     for (const thread of visible) {
@@ -1415,10 +1442,16 @@ export default function SidebarV2() {
         settled.push(thread);
       } else {
         active.push(thread);
+        activeWokeAtById[threadKey] = threadWokeAt(thread, { now: preciseNow });
       }
     }
     return {
-      activeThreads: sortThreadsForSidebarV2(active),
+      activeThreads: sortActiveThreadsUnreadFirst(
+        active,
+        threadLastVisitedAtById,
+        activeWokeAtById,
+        (thread) => scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id)),
+      ),
       // Soonest wake first: "what comes back next" is the shelf's question.
       snoozedThreads: snoozed.toSorted(
         (left, right) =>
@@ -1435,6 +1468,7 @@ export default function SidebarV2() {
     scopedProjectKeys,
     serverConfigs,
     snoozeWakeTick,
+    threadLastVisitedAtById,
     threads,
   ]);
 
@@ -2444,8 +2478,7 @@ export default function SidebarV2() {
                       wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                       isActive={routeThreadKey === threadKey}
                       jumpLabel={showJumpHints ? (jumpLabelByKey.get(threadKey) ?? null) : null}
-                      currentEnvironmentId={primaryEnvironmentId}
-                      environmentLabel={environmentLabelById.get(thread.environmentId) ?? null}
+                      hostIndicator={hostIndicatorByEnvironmentId.get(thread.environmentId) ?? null}
                       projectCwd={
                         projectCwdByKey.get(`${thread.environmentId}:${thread.projectId}`) ?? null
                       }

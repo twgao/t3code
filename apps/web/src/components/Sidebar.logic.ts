@@ -18,6 +18,40 @@ export const THREAD_JUMP_HINT_SHOW_DELAY_MS = 100;
 // Visible sidebar rows are prewarmed into the thread-detail cache so opening a
 // nearby thread usually reuses an already-hot subscription.
 export const SIDEBAR_THREAD_PREWARM_LIMIT = 10;
+
+export type SidebarThreadHostIndicatorTone = "local" | "ssh" | "remote";
+
+export interface SidebarThreadHostIndicator {
+  readonly label: string;
+  readonly tone: SidebarThreadHostIndicatorTone;
+}
+
+export function resolveSidebarThreadHostIndicator(input: {
+  readonly targetKind:
+    | "PrimaryConnectionTarget"
+    | "SshConnectionTarget"
+    | "BearerConnectionTarget"
+    | "RelayConnectionTarget";
+  readonly environmentLabel: string | null;
+  readonly displayUrl: string | null;
+}): SidebarThreadHostIndicator {
+  if (input.targetKind === "SshConnectionTarget") {
+    return {
+      label: input.displayUrl ?? input.environmentLabel ?? "SSH host",
+      tone: "ssh",
+    };
+  }
+  if (input.targetKind === "PrimaryConnectionTarget") {
+    return {
+      label: input.environmentLabel ?? "This device",
+      tone: "local",
+    };
+  }
+  return {
+    label: input.environmentLabel ?? input.displayUrl ?? "Remote environment",
+    tone: "remote",
+  };
+}
 type SidebarProject = {
   id: string;
   title: string;
@@ -128,6 +162,8 @@ type ThreadStatusInput = Pick<
   lastVisitedAt?: string | undefined;
 };
 
+type UnseenCompletionInput = Pick<ThreadStatusInput, "latestTurn" | "lastVisitedAt">;
+
 export interface ThreadJumpHintVisibilityController {
   sync: (shouldShow: boolean) => void;
   dispose: () => void;
@@ -220,7 +256,7 @@ export function useThreadJumpHintVisibility(): {
   };
 }
 
-export function hasUnseenCompletion(thread: ThreadStatusInput): boolean {
+export function hasUnseenCompletion<T extends UnseenCompletionInput>(thread: T): boolean {
   if (!thread.latestTurn?.completedAt) return false;
   const completedAt = Date.parse(thread.latestTurn.completedAt);
   if (Number.isNaN(completedAt)) return false;
@@ -457,10 +493,10 @@ export function firstValidTimestamp(
   return null;
 }
 
-// v2 sort: static creation order, newest thread on top. Activity NEVER
-// reorders the list — a row holds its position from open until settled, so
-// the screen only moves at lifecycle transitions. Status (including pending
-// approval) is carried by each card's edge strip, not by position.
+// v2 baseline sort: static creation order, newest thread on top. Activity
+// alone never reorders this baseline. sortActiveThreadsUnreadFirst layers the
+// unread signal on top: unread completions and wakes temporarily use position,
+// while every other active row keeps this creation order.
 export function sortThreadsForSidebarV2<
   T extends { readonly id: string; readonly createdAt: string },
 >(threads: readonly T[]): T[] {
@@ -469,6 +505,62 @@ export function sortThreadsForSidebarV2<
       parseTimestampMs(right.createdAt) - parseTimestampMs(left.createdAt) ||
       left.id.localeCompare(right.id),
   );
+}
+
+export function sortActiveThreadsUnreadFirst<
+  T extends {
+    readonly id: string;
+    readonly createdAt: string;
+    readonly latestTurn: SidebarThreadSummary["latestTurn"];
+  },
+>(
+  threads: readonly T[],
+  lastVisitedAtById: Readonly<Record<string, string | undefined>>,
+  wokeAtById: Readonly<Record<string, string | null | undefined>>,
+  getThreadKey: (thread: T) => string = (thread) => thread.id,
+): T[] {
+  const unread: Array<{ thread: T; timestampMs: number }> = [];
+  const rest: T[] = [];
+
+  for (const thread of threads) {
+    const threadKey = getThreadKey(thread);
+    const lastVisitedAt = lastVisitedAtById[threadKey];
+    const hasUnreadCompletion = hasUnseenCompletion({
+      latestTurn: thread.latestTurn,
+      lastVisitedAt,
+    });
+    const completedAtMs = hasUnreadCompletion
+      ? Date.parse(thread.latestTurn?.completedAt ?? "")
+      : Number.NaN;
+    const wokeAt = wokeAtById[threadKey];
+    const wokeAtMs = wokeAt == null ? Number.NaN : Date.parse(wokeAt);
+    const lastVisitedAtMs = lastVisitedAt == null ? Number.NaN : Date.parse(lastVisitedAt);
+    const hasUnreadWake =
+      !Number.isNaN(wokeAtMs) && (Number.isNaN(lastVisitedAtMs) || wokeAtMs > lastVisitedAtMs);
+
+    if (!hasUnreadCompletion && !hasUnreadWake) {
+      rest.push(thread);
+      continue;
+    }
+
+    unread.push({
+      thread,
+      timestampMs: Math.max(
+        hasUnreadCompletion ? completedAtMs : Number.NEGATIVE_INFINITY,
+        hasUnreadWake ? wokeAtMs : Number.NEGATIVE_INFINITY,
+      ),
+    });
+  }
+
+  return [
+    ...unread
+      .toSorted(
+        (left, right) =>
+          right.timestampMs - left.timestampMs || left.thread.id.localeCompare(right.thread.id),
+      )
+      .map(({ thread }) => thread),
+    ...sortThreadsForSidebarV2(rest),
+  ];
 }
 
 type SettledTimestampInput = Pick<
