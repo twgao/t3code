@@ -86,7 +86,7 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 35
     env:
-      T3CODE_DESKTOP_UPDATE_REPOSITORY: user-416/t3code
+      T3CODE_DESKTOP_UPDATE_REPOSITORY: twgao/t3code
     steps:
       - name: Checkout
         uses: actions/checkout@v6

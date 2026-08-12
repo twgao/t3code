@@ -1,6 +1,6 @@
 # Personal Windows Fork
 
-This fork is owned by `user-416`. It keeps the official repository as `upstream`, develops custom
+This fork is owned by `twgao`. It keeps the official repository as `upstream`, develops custom
 features on separate branches, and builds Windows packages without using the official npm, relay,
 signing, or deployment credentials.
 
@@ -10,7 +10,7 @@ Use PowerShell on Windows 11 x64:
 
 ```powershell
 New-Item -ItemType Directory -Path C:\src -Force
-git clone https://github.com/user-416/t3code.git C:\src\t3code-personal
+git clone https://github.com/twgao/t3code.git C:\src\t3code-personal
 Set-Location C:\src\t3code-personal
 git remote add upstream https://github.com/pingdotgg/t3code.git
 git config --local core.autocrlf false
@@ -83,7 +83,7 @@ Run **Personal Windows Desktop** from the fork's Actions page. Enter a SemVer su
 downloadable Actions artifact; enabling **publish** also creates a GitHub Release containing the
 installer, updater manifest, and blockmap.
 
-The packaged updater is configured for `user-416/t3code`, so it does not read official T3 Code
+The packaged updater is configured for `twgao/t3code`, so it does not read official T3 Code
 releases. The fork is public, allowing update checks without embedding a GitHub token.
 
 The personal package currently retains the official desktop application identity and packaged data
@@ -93,7 +93,7 @@ separate app ID, executable, protocol, and data directories before installing bo
 The workflow intentionally does not publish the official `t3` npm package. The bundled local server
 works, but the **Update server** action for remote installations cannot install a matching personal
 version. Disable that action in personal builds or migrate the CLI to an npm package owned by
-`user-416` before distributing the fork.
+`twgao` before distributing the fork.
 
 Windows signing is also disabled. SmartScreen warnings are expected until Azure Trusted Signing is
-configured with credentials owned by `user-416`.
+configured with credentials owned by `twgao`.

@@ -56,8 +56,8 @@ if ($requiredNode -match "^\^(\d+)\.(\d+)\.(\d+)$") {
 }
 
 $originUrl = (git remote get-url origin).Trim()
-if ($originUrl -notmatch "github\.com[/:]user-416/t3code(?:\.git)?$") {
-  throw "origin must point to the personal fork https://github.com/user-416/t3code.git; found '$originUrl'."
+if ($originUrl -notmatch "github\.com[/:]twgao/t3code(?:\.git)?$") {
+  throw "origin must point to the personal fork https://github.com/twgao/t3code.git; found '$originUrl'."
 }
 
 $upstreamUrl = "https://github.com/pingdotgg/t3code.git"
@@ -108,7 +108,7 @@ if ($Mode -eq "Dev") {
   Write-Warning "The local Windows build does not bundle the Linux node-pty binary used by WSL. Use the Personal Windows Desktop workflow for a complete packaged build."
   $previousUpdateRepository = $env:T3CODE_DESKTOP_UPDATE_REPOSITORY
   try {
-    $env:T3CODE_DESKTOP_UPDATE_REPOSITORY = "user-416/t3code"
+    $env:T3CODE_DESKTOP_UPDATE_REPOSITORY = "twgao/t3code"
     vp run dist:desktop:win:x64
   } finally {
     $env:T3CODE_DESKTOP_UPDATE_REPOSITORY = $previousUpdateRepository
